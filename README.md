@@ -8,10 +8,21 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - `model.js`: dados e cálculos
 - `planilha.js`: importação e exportação de planilhas
 - `app.js`: telas e gravação
+- `nuvem.js`, `config.js`, `banco.sql`: banco de dados próprio e acesso por link
 - `xlsx.full.min.js`: SheetJS 0.20.3 (licença em `LICENSE-sheetjs.txt`)
 
-## Gravação de dados
+## Banco de dados próprio (Supabase)
 
-O banco de dados, os downloads e a análise por IA são fornecidos pelo claude.ai (`claude.use`). Aberto em outra hospedagem, o sistema funciona, mas **o que for cadastrado some ao fechar a página**. Para gravar fora do claude.ai é preciso ligar um banco de dados próprio em `app.js`.
+1. Crie um projeto no Supabase e execute `banco.sql` no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
+2. Preencha `config.js` com o endereço do projeto e a chave pública (publishable ou anon). Nunca use a chave secreta.
+3. Sirva os arquivos em qualquer hospedagem estática.
+4. Abra uma vez em cada aparelho: `https://SEU-SITE/#chave-CHAVE`.
 
-Não coloque dados reais da frota neste repositório.
+- **Gestor:** acesso completo.
+- **Inspetor:** só lança sulco, pressão e hodômetro; não recebe custos, chassi nem RENAVAM.
+- **Trocar uma chave:** `select pneus.trocar_chave('inspetor');`. O link antigo para de funcionar na hora.
+- As versões anteriores de cada registro ficam em `pneus.historico`.
+
+Dentro do claude.ai o sistema usa o banco do próprio claude.ai e ignora `config.js`.
+
+Não coloque dados reais da frota nem as chaves neste repositório.

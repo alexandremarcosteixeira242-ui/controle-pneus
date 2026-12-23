@@ -17,7 +17,7 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
 async function gravar(c, id, d) {
   const ref = db.doc(`${COL[c]}/${id}`);
   for (let i = 0; ; i++) try { return d ? await ref.set(d) : await ref.delete(); }
-  catch (e) { if (i > 5 || !['resource_exhausted', 'unavailable'].includes(e.code)) throw e; await espera(500 * 2 ** i + Math.random() * 400); }
+  catch (e) { if (i > (S.campo ? 1 : 5) || !['resource_exhausted', 'unavailable'].includes(e.code)) throw e; await espera(500 * 2 ** i + Math.random() * 400); }
 }
 const erroTxt = e => e?.code === 'quota_exceeded' ? 'O espaço de dados está cheio.' : e?.code === 'invalid_argument' ? 'Seu acesso a esta página é só de leitura.' : 'Sem conexão com o banco de dados.';
 // mudancas: [{c, id, d}] com d nulo para excluir
@@ -251,8 +251,17 @@ const ROTAS = { painel: ['Painel', 'space_dashboard'], veiculos: ['Veículos', '
 const ir = r => { if (location.hash.slice(1) !== r) location.hash = r; else mudar(); };
 function mudar() { const calmo = matchMedia('(prefers-reduced-motion:reduce)').matches, r = location.hash.slice(1); U.rota = ROTAS[r] || r.startsWith('v-') ? r : 'painel'; U.sel = U.mover = null; U.lim = 60; const f = () => { cancelAnimationFrame(rq); pinta(); scrollTo(0, 0); }; if (document.startViewTransition && !calmo && S.modo !== 'carregando') document.startViewTransition(f).finished.catch(() => {}); else f(); }
 let rq;
+// Tela do inspetor: escolher o veículo e lançar a inspeção, nada mais.
+function pintaCampo() {
+  if (S.modo === 'carregando') return;
+  const f = document.activeElement?.id === 'q-v' && $('q-v').selectionStart, q = chave(U.qv), V = veics().filter(v => !q || [v.placa, v.frota, v.tipo].some(x => chave(x).includes(q))), hj = v => (ultimaInsp(v) || (v.log || []).at(-1)?.d) === hoje(), feitos = veics().filter(hj).length;
+  main.innerHTML = `<div class="band hero"><h1>Inspeção de pneus</h1><p class="mut" style="margin:6px 0 16px">${feitos} de ${S.V.size} veículos com lançamento hoje</p><label class="busca" style="display:block">${ic('search')}<input id="q-v" type="search" placeholder="Prefixo ou placa" aria-label="Buscar veículo" value="${esc(U.qv)}"></label></div><div class="band"><div class="vs">${V.map(v => { const n = pneusDe(v.id).length, d = ultimaInsp(v); return `<button type="button" class="vc" data-a="campo" data-id="${esc(v.id)}"><span class="pal">${lado(v)}</span><span class="tx"><h3>${esc(v.frota || v.placa)}</h3><p>${esc([v.placa || 'Sem placa', v.tipo].join(' · '))}</p><span class="pe">${hj(v) ? tag(0, 'Lançado hoje') : `<span class="tag">${n ? d ? 'Última em ' + dbr(d).slice(0, 5) : 'Nunca inspecionado' : 'Só hodômetro'}</span>`}</span></span></button>`; }).join('')}</div>${V.length ? '' : vazio('search_off', 'Nenhum veículo encontrado', 'Confira o prefixo.')}</div>`;
+  $('aviso').innerHTML = S.lento ? '<div class="band"><div><p>Sem conexão com o banco. Aguarde o sinal voltar antes de lançar.</p></div></div>' : '';
+  if (f !== false) { $('q-v').focus({ preventScroll: true }); try { $('q-v').setSelectionRange(f, f); } catch {} }
+}
 const render = () => { cancelAnimationFrame(rq); rq = requestAnimationFrame(pinta); };
 function pinta() {
+  if (S.campo) return pintaCampo();
   const at = U.rota.startsWith('v-') ? 'veiculos' : U.rota;
   $('nav').innerHTML = `<div class="marca">${bis('tire_repair')}Controle<br>de pneus</div><button type="button" class="fab" data-a="add" aria-label="Adicionar">${ic('add')}</button>` + Object.entries(ROTAS).map(([k, [n, i]]) => `<a href="#${k}"${k === at ? ' aria-current="page"' : ''}>${ic(i)}${n}</a>`).join('');
   $('aviso').innerHTML = S.modo === 'exemplo' ? `<div class="band"><div><p><b>Frota de exemplo.</b> Os dados são inventados e nada é gravado.</p><div class="row">${btn('importar', 'upload_file', 'Importar minha frota', '', { tipo: 'veiculos' })}${btn('novoV', '', 'Cadastrar um veículo', 'txt')}</div></div></div>`
@@ -282,13 +291,17 @@ function abrir(tipo, args = {}, vals) {
   dlg.className = F.xl ? 'xl' : '';
   dlg.innerHTML = `<form novalidate id="fdlg"><div class="dh"><h2>${esc(F.tit)}</h2><button type="button" class="ib" data-a="fechar" aria-label="Fechar">${ic('close')}</button></div><div class="db">${F.corpo}<p class="err" id="ferr" role="alert"></p></div>${F.ok ? `<div class="df">${F.extra || ''}<button type="button" class="btn txt" data-a="fechar">Cancelar</button><button class="btn ${F.per ? 'per' : ''}" id="fok">${esc(F.ok)}</button></div>` : ''}</form>`;
   if (vals) for (const [k, v] of Object.entries(vals)) if ($(k)) $(k).value = v;
-  $('fdlg').onsubmit = async e => { e.preventDefault(); if (!F.envia) return; $('ferr').textContent = ''; try { await F.envia(); } catch (x) { if (!(x instanceof Erro)) console.error(x); if ($('ferr')) { $('ferr').textContent = x instanceof Erro ? x.message : 'Algo deu errado ao salvar.'; $('ferr').scrollIntoView({ block: 'nearest' }); } } };
+  $('fdlg').onsubmit = async e => { e.preventDefault(); if (!F.envia) return; $('ferr').textContent = ''; try { const b = $('fok'); if (S.campo) { b.disabled = true; b.textContent = 'Salvando…'; } await F.envia(); } catch (x) { if (!(x instanceof Erro)) console.error(x); if ($('ferr')) { $('ferr').textContent = x instanceof Erro ? x.message : 'Algo deu errado ao salvar.'; $('ferr').scrollIntoView({ block: 'nearest' }); if (S.campo) { $('fok').disabled = false; $('fok').textContent = F.ok; } } } };
   if (!dlg.open) dlg.showModal();
   F.pronto?.();
 }
 function fechar() { form = null; IMP = null; if ($('snack').parentNode === dlg) document.body.append($('snack')); dlg.close(); dlg.innerHTML = ''; }
 dlg.addEventListener('cancel', e => { e.preventDefault(); if (!IMP?.gravando) fechar(); });
-const conclui = async (mud, msg) => { fechar(); await salvar(mud, msg); };
+const conclui = async (mud, msg) => {
+  // no campo o sinal falha: a ficha só fecha depois de gravada, para não perder o que foi digitado
+  if (S.campo && !await salvar(mud, msg)) throw new Erro('Não foi salvo. Confira o sinal e toque em salvar de novo; o que você digitou continua aqui.');
+  fechar(); if (!S.campo) await salvar(mud, msg);
+};
 const cV = v => ({ c: 'V', id: v.id, d: v }), cT = t => ({ c: 'T', id: t.id, d: t });
 const listaM = k => unicos([...S.T.values()], k);
 const pneuCampos = t => inp('p-marca', 'Marca', t.marca, { list: listaM('marca').length ? listaM('marca') : ['Bridgestone', 'Continental', 'Dunlop', 'Firestone', 'Goodyear', 'Michelin', 'Pirelli'] }) + inp('p-modelo', 'Modelo', t.modelo, { list: listaM('modelo') }) + inp('p-medida', 'Medida', t.medida, { list: [...new Set([...listaM('medida'), '275/80R22.5', '295/80R22.5', '11.00R22', '215/75R17.5'])] });
@@ -311,7 +324,7 @@ const FORMS = {
         const novo = !id; return conclui([cV(n)], novo ? 'Veículo cadastrado.' : 'Veículo atualizado.').then(() => novo && ir('v-' + n.id));
       } };
   },
-  odos: () => { const V = veics().filter(passaV); return { tit: 'Hodômetros de hoje', ok: 'Salvar hodômetros', corpo: `<p class="mut">Preencha só os que você tem. O km rodado é somado aos pneus de cada veículo.</p><div class="odl">${V.map(v => `<label><span><b>${esc(v.frota || v.placa)}</b> <span class="mut sm">${esc([v.frota && v.placa, v.odo == null ? 'sem registro' : 'último ' + num(v.odo)].filter(Boolean).join(' · '))}</span></span><input id="h-${esc(v.id)}" inputmode="decimal" autocomplete="off" placeholder="km"></label>`).join('')}</div>`, envia() { const o = []; for (const v of V) { const x = lerCampo('h-' + v.id, `Veículo ${v.frota || v.placa}`, { mil: 1 }); if (x == null) continue; if (v.odo != null && x < v.odo) throw new Erro(`${v.frota || v.placa}: o hodômetro não pode ser menor que ${num(v.odo)} km.`); o.push(cV(comOdo(v, x, hoje())), ...pneusDe(v.id).filter(t => t.odo == null).map(t => cT({ ...clone(t), odo: x }))); } if (!o.length) throw new Erro('Preencha ao menos um hodômetro.'); return conclui(o, 'Hodômetros salvos.'); } }; },
+  odos: ({ id }) => { const V = id ? [S.V.get(id)] : veics().filter(passaV); return { tit: 'Hodômetros de hoje', ok: 'Salvar hodômetros', corpo: `<p class="mut">Preencha só os que você tem. O km rodado é somado aos pneus de cada veículo.</p><div class="odl">${V.map(v => `<label><span><b>${esc(v.frota || v.placa)}</b> <span class="mut sm">${esc([v.frota && v.placa, v.odo == null ? 'sem registro' : 'último ' + num(v.odo)].filter(Boolean).join(' · '))}</span></span><input id="h-${esc(v.id)}" inputmode="decimal" autocomplete="off" placeholder="km"></label>`).join('')}</div>`, envia() { const o = []; for (const v of V) { const x = lerCampo('h-' + v.id, `Veículo ${v.frota || v.placa}`, { mil: 1 }); if (x == null) continue; if (v.odo != null && x < v.odo) throw new Erro(`${v.frota || v.placa}: o hodômetro não pode ser menor que ${num(v.odo)} km.`); o.push(cV(comOdo(v, x, hoje())), ...pneusDe(v.id).filter(t => t.odo == null).map(t => cT({ ...clone(t), odo: x }))); } if (!o.length) throw new Erro('Preencha ao menos um hodômetro.'); return conclui(o, 'Hodômetros salvos.'); } }; },
   lote: () => { const V = veics(), G = grupos(V), T = unicos(V, 'tipo'); return { tit: 'Editar veículos em grupo', ok: 'Aplicar ao grupo', corpo: `<p class="mut">Só os campos preenchidos são alterados.</p><div class="cp">${inp('l-g', 'Quais veículos', '', { c: 'f6', op: [['*', `Todos (${V.length})`], ...G.map(([g, x], i) => ['g' + i, `${g} (${x.length})`]), ...T.map((t, i) => ['t' + i, `Tipo ${t} (${V.filter(v => v.tipo === t).length})`])] })}${inp('l-psiD', 'Pressão dianteira (psi)', '', { num: 1 })}${inp('l-psiT', 'Pressão traseira (psi)', '', { num: 1 })}${inp('l-tipo', 'Tipo', '', { list: [...new Set([...TIPOS, ...T])] })}${inp('l-unid', 'Unidade', '', { list: unicos(V, 'unid') })}${inp('l-est', 'Estepes', '', { op: [['', 'Não mudar'], [0, 'Nenhum'], [1, '1'], [2, '2']] })}${inp('l-km', 'Km por mês', '', { num: 1 })}</div>`,
     envia() { const g = val('l-g'), L = g === '*' ? V : g[0] === 'g' ? G[+g.slice(1)][1] : V.filter(v => v.tipo === T[+g.slice(1)]), d = { psiD: lerCampo('l-psiD', 'Pressão dianteira', { min: 10, max: 180 }), psiT: lerCampo('l-psiT', 'Pressão traseira', { min: 10, max: 180 }), kmMes: lerCampo('l-km', 'Km por mês', { mil: 1, max: 40000 }), tipo: val('l-tipo') || null, unid: val('l-unid') || null, estepes: val('l-est') === '' ? null : +val('l-est') }, M = Object.entries(d).filter(([, x]) => x != null); if (!M.length) throw new Erro('Preencha ao menos um campo.'); if (d.estepes != null) for (const v of L) if (pneusDe(v.id).some(t => t.pos.startsWith('EST') && +t.pos.slice(3) > d.estepes)) throw new Erro(`${nomeV(v)} tem estepe montado. Retire antes de diminuir.`); return conclui(L.map(v => cV(Object.assign(clone(v), Object.fromEntries(M)))), `${L.length} veículos atualizados.`); } }; },
   lotePn: () => { const G = grupos(veics().filter(v => !pneusDe(v.id).length)); if (!G.length) { aviso('Todos os veículos já têm pneus.'); return null; } return { tit: 'Cadastrar pneus de qual modelo?', ok: 'Continuar', corpo: `<div class="cp">${inp('g-v', 'Veículos sem pneus', '', { c: 'f6', op: G.map(([g, x]) => [x[0].id, `${g} (${x.length})`]) })}</div><p class="mut sm">Se você já tem a lista com os números de fogo, use Importar planilha na tela Pneus.</p>`, envia: () => { abrir('jogo', { id: val('g-v') }); return false; } }; },
@@ -421,7 +434,7 @@ const A = {
   novoV: () => { sairExemplo(); abrir('veiculo'); }, editV: d => abrir('veiculo', { id: d.id }), delV: d => abrir('excluirV', { id: d.id }),
   novoT: () => { sairExemplo(); abrir('pneu'); }, novoTem: d => abrir('pneu', { vid: d.vid, pos: d.pos }), editT: d => abrir('pneu', { id: d.id }), delT: d => abrir('excluirT', { id: d.id }),
   importar: d => { sairExemplo(); abrir('importar', { tipo: d.tipo }); },
-  odos: () => abrir('odos'), lote: () => abrir('lote'), lotePn: () => abrir('lotePn'),
+  odos: () => abrir('odos'), campo: d => pneusDe(d.id).length ? abrir('insp', { id: d.id }) : abrir('odos', { id: d.id }), lote: () => abrir('lote'), lotePn: () => abrir('lotePn'),
   jogo: d => abrir('jogo', { id: d.id }), medir: d => abrir('medir', { id: d.id }), retirar: d => abrir('retirar', { id: d.id }), descartar: d => abrir('descartar', { id: d.id }), receber: d => abrir('receber', { id: d.id }), conserto: d => abrir('conserto', { id: d.id }), montarT: d => abrir('montarT', { id: d.id }), insp: d => abrir('insp', { id: d.id }), inspSel: () => abrir('inspSel'),
   enviar: d => conclui([cT(opRetirar(S.T.get(d.id), 'recapagem', hoje(), 'Do estoque'))], 'Pneu enviado à recapadora.'),
   voltar: d => conclui([cT(opRetirar(S.T.get(d.id), 'estoque', hoje(), 'Devolvido sem recapar'))], 'Pneu de volta ao estoque.'),
@@ -467,12 +480,15 @@ const usar = n => self.claude?.use ? self.claude.use(n).catch(() => null) : Prom
 function decide() {
   if (S.modo !== 'carregando') return;
   let sem; try { sem = localStorage.getItem('pneus-sem-exemplo'); } catch {}
-  S.modo = 'real'; if (!base.V.size && !base.T.size && !sem) entrarExemplo(); else { S.V = base.V; S.T = base.T; }
+  S.modo = 'real'; if (!S.campo && !base.V.size && !base.T.size && !sem) entrarExemplo(); else { S.V = base.V; S.T = base.T; }
   render(); restaurar();
 }
 async function iniciar() {
   usar('downloads').then(x => { baixar = x; render(); }); usar('sample').then(x => { ia = x; render(); });
+  addEventListener('banco-lento', () => { if (S.modo === 'carregando') main.innerHTML = '<p class="carga">Sem conexão com o banco. Continuo tentando.</p>'; });
   db = await usar('db'); if (!db) return decide();
+  if (db.semAcesso) { document.body.classList.add('campo'); main.innerHTML = `<div class="band">${vazio('lock', 'Abra pelo link de acesso', 'Este aparelho ainda não foi liberado, ou o link foi trocado. Peça ao gestor o link atual e abra por ele uma vez.')}</div>`; return; }
+  if (db.papel === 'inspetor') { S.campo = 1; document.body.classList.add('campo'); }
   const chegou = { V: 0, T: 0 }, prazo = setTimeout(() => { S.lento = 1; if (S.modo === 'carregando') main.innerHTML = '<p class="carga">O banco de dados está demorando a responder. Continuo tentando.</p>'; render(); }, 10000);
   const ouvir = c => db.collection(COL[c]).onSnapshot(s => {
     // durante uma gravação em lote cada retorno já traz as mudanças locais

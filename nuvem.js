@@ -1,0 +1,41 @@
+// Liga o sistema ao banco próprio quando ele roda fora do claude.ai.
+// O acesso vem no link (#chave-...), fica guardado no aparelho e some da barra de endereço.
+if (!self.claude?.use && self.BANCO?.url) {
+  const m = location.hash.match(/^#chave-([a-f0-9]{32})$/); let chave = m?.[1] || '';
+  try { if (chave) localStorage.setItem('pneus-chave', chave); else chave = localStorage.getItem('pneus-chave') || ''; } catch {}
+  if (m) history.replaceState(null, '', location.pathname);
+  const falha = (code, message = code) => Object.assign(new Error(message), { code });
+  async function rpc(f, corpo) {
+    let r; const c = new AbortController(), t = setTimeout(() => c.abort(), 15000);
+    try { r = await fetch(`${BANCO.url.replace(/\/$/, '')}/rest/v1/rpc/${f}`, { method: 'POST', signal: c.signal, headers: { 'Content-Type': 'application/json', apikey: BANCO.chavePublica }, body: JSON.stringify({ chave, ...corpo }) }); if (!r.ok) throw 0; r = await r.json(); }
+    catch { throw falha('unavailable'); } finally { clearTimeout(t); }
+    if (r.erro) throw falha(r.erro === 'chave' ? 'sem_acesso' : 'invalid_argument');
+    return r;
+  }
+  const D = { veiculos: new Map(), pneus: new Map(), config: new Map() }, ouv = []; let desde = null, papel = '', pend = 0;
+  const foto = (id, d) => ({ id, exists: d != null, data: () => d, metadata: { fromCache: false } });
+  const avisa = c => ouv.filter(o => o.c === c).forEach(o => o.f(o.id ? foto(o.id, D[c].get(o.id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } }));
+  async function puxar() {
+    const ini = pend, r = await rpc('ler', { desde }); papel = r.papel;
+    if (pend || ini) return; // não sobrepõe o que está sendo gravado agora
+    desde = r.agora; const mud = new Set();
+    for (const { c, id, d } of r.docs) { if (JSON.stringify(D[c].get(id)) === JSON.stringify(d ?? undefined)) continue; d ? D[c].set(id, d) : D[c].delete(id); mud.add(c); }
+    mud.forEach(avisa);
+  }
+  async function por(c, id, d) { pend++; try { await rpc('gravar', { colecao: c, id, dados: d }); d ? D[c].set(id, d) : D[c].delete(id); avisa(c); } finally { pend--; } }
+  const ouvir = (c, id, f) => { const o = { c, id, f }; ouv.push(o); setTimeout(() => f(id ? foto(id, D[c].get(id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } })); return () => ouv.splice(ouv.indexOf(o), 1); };
+  const db = {
+    get papel() { return papel; },
+    doc: p => { const [c, id] = p.split('/'); return { set: d => por(c, id, d), delete: () => por(c, id, null), onSnapshot: f => ouvir(c, id, f) }; },
+    collection: c => ({ onSnapshot: f => ouvir(c, null, f) }),
+  };
+  async function abrir() {
+    if (!chave) return { semAcesso: true };
+    for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { try { localStorage.removeItem('pneus-chave'); } catch {} return { semAcesso: true }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
+    const ciclo = () => { if (!document.hidden) puxar().catch(() => {}); };
+    setInterval(ciclo, 12000); document.addEventListener('visibilitychange', ciclo);
+    return db;
+  }
+  let aberto;
+  self.claude = { use: async n => n === 'db' ? aberto ??= abrir() : n === 'downloads' ? { save: async ({ filename, data }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } } : null };
+}
