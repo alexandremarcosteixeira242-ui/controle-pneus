@@ -5,6 +5,7 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 ## Arquivos
 
 - `index.html`, `style.css`: página e visual
+- `marca/`: logotipo e ícones da Santiago logística e serviços
 - `model.js`: dados e cálculos
 - `indicadores.js`: cálculos do painel
 - `lavagens.js`: controle de lavagens (telas, painel e relatórios)

@@ -180,12 +180,14 @@ function moduloLavagens({ $, main, dlg, esc, ic, btn, tag, bis, inp, val, abrir,
   const legivel = (k, x) => x == null || x === '' ? 'em branco' : k === 'tipo' ? TIPOS_LAV[x] : k === 'km' ? num(x) : k === 'horimetro' ? n1(x) + ' h' : k === 'inicio' || k === 'fim' ? hm(x) : k.startsWith('foto') ? quando(x) : String(x);
 
   // --- relatórios ---
-  let _pdf; const jspdf = () => _pdf ??= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'jspdf.umd.min.js'; s.onload = () => ok(window.jspdf.jsPDF); s.onerror = () => { _pdf = null; no(new Error()); }; document.head.append(s); });
+  let logoPdf = null; // o relatório sai mesmo se o logotipo não carregar
+  const pegaLogo = async () => { try { logoPdf ??= await new Promise((ok, no) => { fetch('marca/santiago-branco.png').then(r => r.ok ? r.blob() : Promise.reject()).then(b => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(b); }, no); }); } catch {} };
+  let _pdf; const jspdf = async () => { await pegaLogo(); return carregaPdf(); }, carregaPdf = () => _pdf ??= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'jspdf.umd.min.js'; s.onload = () => ok(window.jspdf.jsPDF); s.onerror = () => { _pdf = null; no(new Error()); }; document.head.append(s); });
   const lt = s => String(s ?? '').replace(/−/g, '-').replace(/→/g, 'para').replace(/[^\x20-\x7e\xa0-\xff–—‘’“”•…€\n]/g, '?'); // fontes padrão do PDF
   const perTxt = () => F.de || F.ate ? `${F.de ? dbr(F.de) : 'início'} a ${dbr(F.ate || hoje())}` : 'Todo o histórico';
   const medida = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]); i.onerror = no; i.src = src; });
   const linhas1 = l => [['Nº de frota', l.frota], ['Placa', l.placa], ['Tipo de veículo', l.tipo_veiculo], ['Marca', l.marca], ['Modelo', l.modelo], ['Unidade', l.unidade], ['Data', dbr(l.data)], ['Horário', `${hm(l.inicio)} às ${hm(l.fim)}`], ['KM registrado', num(l.km) + ' km'], ['Horímetro registrado', n1(l.horimetro) + ' h'], ['Tipo de lavagem', TIPOS_LAV[l.tipo]], ['Responsável pela lavagem', l.responsavel], ['Motorista ou operador', l.motorista], ['Finalizada por', `${l.concluido_por}, ${quando(l.concluido_em)}`]];
-  function cabPdf(d, tit, sub) { const w = d.internal.pageSize.getWidth(); d.setFillColor(0, 80, 92).rect(0, 0, w, 24, 'F'); d.setFillColor(255, 208, 46).rect(0, 24, w, 1.4, 'F'); d.setTextColor(255).setFont('helvetica', 'bold').setFontSize(15).text(lt(tit), 14, 11); d.setFont('helvetica', 'normal').setFontSize(9.5).text(lt(sub), 14, 18); d.setTextColor(20); }
+  function cabPdf(d, tit, sub) { const w = d.internal.pageSize.getWidth(); d.setFillColor(40, 78, 41).rect(0, 0, w, 24, 'F'); d.setFillColor(46, 154, 65).rect(0, 24, w * .72, 1.4, 'F').setFillColor(181, 220, 23).rect(w * .72, 24, w * .28, 1.4, 'F'); if (logoPdf) d.addImage(logoPdf, 'PNG', w - 14 - 45.2, 6, 45.2, 12); d.setTextColor(255).setFont('helvetica', 'bold').setFontSize(15).text(lt(tit), 14, 11); d.setFont('helvetica', 'normal').setFontSize(9.5).text(lt(sub), 14, 18); d.setTextColor(20); }
   function rodape(d) { const n = d.getNumberOfPages(), w = d.internal.pageSize.getWidth(), h = d.internal.pageSize.getHeight(); for (let i = 1; i <= n; i++) { d.setPage(i).setFont('helvetica', 'normal').setFontSize(8).setTextColor(90); d.text(lt(`Gerado em ${quando(new Date().toISOString())}${S.modo === 'exemplo' ? '. Dados de exemplo.' : ''}`), 14, h - 8); d.text(`${i} de ${n}`, w - 14, h - 8, { align: 'right' }); } }
   async function pdfUma(l) {
     const J = await jspdf(), o = await verFotos(l), d = new J({ unit: 'mm', format: 'a4' }); cabPdf(d, `Lavagem do veículo ${nomeL(l)}`, `${dbr(l.data)}, ${hm(l.inicio)} às ${hm(l.fim)}. Registro ${l.id}`);
@@ -195,9 +197,9 @@ function moduloLavagens({ $, main, dlg, esc, ic, btn, tag, bis, inp, val, abrir,
     rodape(d); return d.output('blob');
   }
   function tabPdf(d, y, cab, L, W, dir = []) {
-    const H = d.internal.pageSize.getHeight(), x0 = 14, tw = W.reduce((a, b) => a + b, 0), lin = (c, neg) => { let x = x0; c.forEach((t, i) => { d.setFont('helvetica', neg ? 'bold' : 'normal'); d.text(t, dir.includes(i) ? x + W[i] - 2 : x + 2, y + 4.4, dir.includes(i) ? { align: 'right' } : {}); x += W[i]; }); }, topo = () => { d.setFillColor(227, 236, 236).rect(x0, y, tw, 6.6, 'F'); d.setFontSize(8.5).setTextColor(20); lin(cab.map(lt), 1); y += 6.6; };
+    const H = d.internal.pageSize.getHeight(), x0 = 14, tw = W.reduce((a, b) => a + b, 0), lin = (c, neg) => { let x = x0; c.forEach((t, i) => { d.setFont('helvetica', neg ? 'bold' : 'normal'); d.text(t, dir.includes(i) ? x + W[i] - 2 : x + 2, y + 4.4, dir.includes(i) ? { align: 'right' } : {}); x += W[i]; }); }, topo = () => { d.setFillColor(229, 238, 226).rect(x0, y, tw, 6.6, 'F'); d.setFontSize(8.5).setTextColor(20); lin(cab.map(lt), 1); y += 6.6; };
     if (y > H - 40) { d.addPage(); y = 16; } topo();
-    for (const r of L) { d.setFont('helvetica', 'normal').setFontSize(8.5); const c = r.map((t, i) => d.splitTextToSize(lt(t), W[i] - 4)), n = Math.max(...c.map(x => x.length || 1)), h = 3 + n * 3.7; if (y + h > H - 14) { d.addPage(); y = 16; topo(); } lin(c); y += h; d.setDrawColor(205, 218, 219).line(x0, y, x0 + tw, y); }
+    for (const r of L) { d.setFont('helvetica', 'normal').setFontSize(8.5); const c = r.map((t, i) => d.splitTextToSize(lt(t), W[i] - 4)), n = Math.max(...c.map(x => x.length || 1)), h = 3 + n * 3.7; if (y + h > H - 14) { d.addPage(); y = 16; topo(); } lin(c); y += h; d.setDrawColor(208, 221, 207).line(x0, y, x0 + tw, y); }
     return y + 8;
   }
   const filtroTxt = () => [`Período: ${perTxt()}`, `Unidade: ${F.unid || 'todas'}`, `Veículo: ${F.vid ? nomeV(S.V.get(F.vid)) : 'todos'}`, F.tipo && `Tipo: ${TIPOS_LAV[F.tipo]}`, F.resp && `Responsável: ${F.resp}`, F.q && `Busca: ${F.q}`].filter(Boolean).join('  |  ');
@@ -237,10 +239,10 @@ function moduloLavagens({ $, main, dlg, esc, ic, btn, tag, bis, inp, val, abrir,
 
   // --- frota de exemplo ---
   function desenho(l, e) {
-    const c = document.createElement('canvas'); c.width = 960; c.height = 640; const x = c.getContext('2d'), r = (cor, a, b, w, h) => { x.fillStyle = cor; x.fillRect(a, b, w, h); }, sujo = e === 'antes'; r('#cfdde0', 0, 0, 960, 420); r('#8d989b', 0, 420, 960, 220); r('#0b7c8d', 90, 150, 560, 260); r('#eef3f4', 660, 200, 210, 210); r('#16414a', 730, 225, 125, 90); r('#26343a', 90, 405, 780, 30);
-    for (const w of [200, 300, 760]) { x.fillStyle = '#1a2224'; x.beginPath(); x.arc(w, 450, 52, 0, 7); x.fill(); x.fillStyle = '#9aa7aa'; x.beginPath(); x.arc(w, 450, 22, 0, 7); x.fill(); }
+    const c = document.createElement('canvas'); c.width = 960; c.height = 640; const x = c.getContext('2d'), r = (cor, a, b, w, h) => { x.fillStyle = cor; x.fillRect(a, b, w, h); }, sujo = e === 'antes'; r('#d0ded2', 0, 0, 960, 420); r('#8e998f', 0, 420, 960, 220); r('#288133', 90, 150, 560, 260); r('#eff3ef', 660, 200, 210, 210); r('#214326', 730, 225, 125, 90); r('#263628', 90, 405, 780, 30);
+    for (const w of [200, 300, 760]) { x.fillStyle = '#1b231c'; x.beginPath(); x.arc(w, 450, 52, 0, 7); x.fill(); x.fillStyle = '#9ba89d'; x.beginPath(); x.arc(w, 450, 22, 0, 7); x.fill(); }
     if (sujo) for (let i = 0; i < 260; i++) { const a = Math.sin(i * 91.7) * .5 + .5, b = Math.sin(i * 47.3) * .5 + .5; x.fillStyle = `rgba(110,82,48,${.15 + b * .35})`; x.beginPath(); x.ellipse(95 + a * 770, 410 - b * b * 230, 12 + b * 40, 8 + a * 22, 0, 0, 7); x.fill(); } else { x.strokeStyle = '#ffffffaa'; x.lineWidth = 10; for (const a of [180, 330, 480]) { x.beginPath(); x.moveTo(a, 390); x.lineTo(a + 90, 170); x.stroke(); } }
-    x.fillStyle = '#0f1c1f'; x.font = '600 30px sans-serif'; x.fillText(`Imagem de exemplo: ${e} da lavagem`, 30, 610); return c.toDataURL('image/jpeg', .8);
+    x.fillStyle = '#121c14'; x.font = '600 30px sans-serif'; x.fillText(`Imagem de exemplo: ${e} da lavagem`, 30, 610); return c.toDataURL('image/jpeg', .8);
   }
   function exemplo() {
     let s = 7; const R = () => (s = s * 16807 % 2147483647) / 2147483647, L = new Map(), P = ['Carlos Souza', 'Marina Alves', 'João Pedro Lima'], M = ['Antônio Reis', 'Paulo Nunes', 'Sandra Melo', 'Edson Dias'], T = ['simples', 'simples', 'completa', 'completa', 'especial'], H = hoje();
