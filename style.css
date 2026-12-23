@@ -169,3 +169,7 @@ details.tec summary{cursor:pointer;font-weight:650;min-height:40px;display:flex;
 @media(max-width:760px){.fab{position:fixed}.topo .btn{padding-inline:14px;font-size:14px}}
 .pa .btn{padding-inline:16px;font-size:14px}
 body.campo{display:block;padding-bottom:0}body.campo #nav{display:none}body.campo #snack{bottom:24px}
+
+.prova{display:grid;gap:10px;justify-items:start}.prova[hidden],.prova [hidden]{display:none}.prova>*{max-width:100%}.prova #pv-just{width:100%}.prova p{margin:0}.prova img{display:block;max-width:100%;max-height:340px;border-radius:22px;margin-bottom:8px}
+.prova label.btn{display:inline-flex;font-size:15px;font-weight:600;cursor:pointer}.prova label.btn input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}.prova label.btn:focus-within{outline:3px solid var(--yel);outline-offset:2px}.prova .cam{display:none!important}@media(pointer:coarse){.prova .cam{display:inline-flex!important}}
+.prova textarea{font-size:16px;font-weight:400;width:100%;padding:12px 16px;border:0;border-bottom:2px solid var(--mut);border-radius:14px 14px 0 0;background:light-dark(rgb(0 60 65 / .07),rgb(255 255 255 / .08));resize:vertical}.prova textarea:focus{border-color:var(--pri)}

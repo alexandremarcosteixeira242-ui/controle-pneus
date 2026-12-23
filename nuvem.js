@@ -6,10 +6,10 @@ if (!self.claude?.use && self.BANCO?.url) {
   if (m) history.replaceState(null, '', location.pathname);
   const falha = (code, message = code) => Object.assign(new Error(message), { code });
   async function rpc(f, corpo) {
-    let r; const c = new AbortController(), t = setTimeout(() => c.abort(), 15000);
+    let r; const c = new AbortController(), t = setTimeout(() => c.abort(), f === 'guardar_foto' ? 60000 : 15000);
     try { r = await fetch(`${BANCO.url.replace(/\/$/, '')}/rest/v1/rpc/${f}`, { method: 'POST', signal: c.signal, headers: { 'Content-Type': 'application/json', apikey: BANCO.chavePublica }, body: JSON.stringify({ chave, ...corpo }) }); if (!r.ok) throw 0; r = await r.json(); }
     catch { throw falha('unavailable'); } finally { clearTimeout(t); }
-    if (r.erro) throw falha(r.erro === 'chave' ? 'sem_acesso' : 'invalid_argument');
+    if (r.erro) throw falha({ chave: 'sem_acesso', descarte: 'descarte' }[r.erro] || 'invalid_argument');
     return r;
   }
   const D = { veiculos: new Map(), pneus: new Map(), config: new Map() }, ouv = []; let desde = null, papel = '', pend = 0;
@@ -26,6 +26,8 @@ if (!self.claude?.use && self.BANCO?.url) {
   const ouvir = (c, id, f) => { const o = { c, id, f }; ouv.push(o); setTimeout(() => f(id ? foto(id, D[c].get(id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } })); return () => ouv.splice(ouv.indexOf(o), 1); };
   const db = {
     get papel() { return papel; },
+    guardarFoto: (id, pneu, imagem) => rpc('guardar_foto', { id, pneu, imagem }),
+    verFoto: async id => (await rpc('ver_foto', { id })).imagem,
     doc: p => { const [c, id] = p.split('/'); return { set: d => por(c, id, d), delete: () => por(c, id, null), onSnapshot: f => ouvir(c, id, f) }; },
     collection: c => ({ onSnapshot: f => ouvir(c, null, f) }),
   };

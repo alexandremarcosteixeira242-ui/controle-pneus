@@ -19,7 +19,7 @@ async function gravar(c, id, d) {
   for (let i = 0; ; i++) try { return d ? await ref.set(d) : await ref.delete(); }
   catch (e) { if (i > (S.campo ? 1 : 5) || !['resource_exhausted', 'unavailable'].includes(e.code)) throw e; await espera(500 * 2 ** i + Math.random() * 400); }
 }
-const erroTxt = e => e?.code === 'quota_exceeded' ? 'O espaço de dados está cheio.' : e?.code === 'invalid_argument' ? 'Seu acesso a esta página é só de leitura.' : 'Sem conexão com o banco de dados.';
+const erroTxt = e => e?.code === 'descarte' ? 'O descarte exige foto do pneu, ou justificativa com o nome de quem lança.' : e?.code === 'quota_exceeded' ? 'O espaço de dados está cheio.' : e?.code === 'invalid_argument' ? 'Seu acesso a esta página é só de leitura.' : 'Sem conexão com o banco de dados.';
 // mudancas: [{c, id, d}] com d nulo para excluir
 async function salvar(mud, msg, prog) {
   const antes = mud.map(m => ({ c: m.c, id: m.id, d: S[m.c].get(m.id) || null }));
@@ -227,7 +227,7 @@ function vPneus() {
   return `<div class="band"><div class="topo"><div><h1>Pneus</h1></div><div class="row">${btn('importar', 'upload_file', 'Importar planilha', 'ton', { tipo: 'pneus' })}${btn('novoT', 'add', 'Novo pneu')}</div></div>
   <div class="row" style="margin-bottom:14px"><label class="busca">${ic('search')}<input id="q-t" type="search" placeholder="Nº de fogo, marca, medida, RFID ou placa" aria-label="Buscar pneu" value="${esc(U.qt)}"></label>${filtros()}</div>
   <div class="chips" style="margin-bottom:14px">${Object.entries(STATUS).map(([k, n]) => `<button type="button" class="chip" data-a="st" data-k="${k}" aria-pressed="${U.st === k}">${n} <span class="n">${B.filter(t => t.status === k).length}</span></button>`).join('')}</div>
-  ${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Nº de fogo</th><th>Marca e modelo</th><th>Medida</th><th>Vida</th><th>${U.st === 'montado' ? 'Onde está' : 'Unidade'}</th><th>Sulco</th><th class="r">Km rodado</th><th class="r">CPK</th><th>Situação</th></tr></thead><tbody>${L.slice(0, U.lim).map(t => { const v = S.V.get(t.vid); return `<tr data-a="t" data-id="${esc(t.id)}"><td><button type="button" class="lk" data-a="t" data-id="${esc(t.id)}">${esc(t.fogo)}</button></td><td>${esc([t.marca, t.modelo].filter(Boolean).join(' '))}</td><td>${esc(t.medida)}</td><td>${vidaNome(t.life)}</td><td>${esc(v ? `${v.frota || v.placa}, ${t.pos}` : t.unid)}</td><td>${barra(t)}</td><td class="r">${num(kmAtual(t))}</td><td class="r">${cpk(t) ? reais(cpk(t)) : '–'}</td><td>${t.status === 'sucata' ? esc(t.motivo) : tag(saude(t).n)}</td></tr>`; }).join('')}</tbody></table></div>${L.length > U.lim ? `<p style="margin-top:16px">${btn('mais', '', `Mostrar mais (${L.length - U.lim})`, 'ton')}</p>` : ''}` : vazio('tire_repair', 'Nenhum pneu aqui', 'Mude a busca ou a situação, ou cadastre um pneu.')}</div>`;
+  ${L.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Nº de fogo</th><th>Marca e modelo</th><th>Medida</th><th>Vida</th><th>${U.st === 'montado' ? 'Onde está' : 'Unidade'}</th><th>Sulco</th><th class="r">Km rodado</th><th class="r">CPK</th><th>Situação</th></tr></thead><tbody>${L.slice(0, U.lim).map(t => { const v = S.V.get(t.vid); return `<tr data-a="t" data-id="${esc(t.id)}"><td><button type="button" class="lk" data-a="t" data-id="${esc(t.id)}">${esc(t.fogo)}</button></td><td>${esc([t.marca, t.modelo].filter(Boolean).join(' '))}</td><td>${esc(t.medida)}</td><td>${vidaNome(t.life)}</td><td>${esc(v ? `${v.frota || v.placa}, ${t.pos}` : t.unid)}</td><td>${barra(t)}</td><td class="r">${num(kmAtual(t))}</td><td class="r">${cpk(t) ? reais(cpk(t)) : '–'}</td><td>${t.status === 'sucata' ? `${esc(t.motivo)}<br><span class="mut sm">${t.desc?.foto ? 'Com foto' : t.desc?.just ? 'Sem foto, justificado' : 'Sem foto'}</span>` : tag(saude(t).n)}</td></tr>`; }).join('')}</tbody></table></div>${L.length > U.lim ? `<p style="margin-top:16px">${btn('mais', '', `Mostrar mais (${L.length - U.lim})`, 'ton')}</p>` : ''}` : vazio('tire_repair', 'Nenhum pneu aqui', 'Mude a busca ou a situação, ou cadastre um pneu.')}</div>`;
 }
 
 // --- previsão ---
@@ -297,11 +297,66 @@ function abrir(tipo, args = {}, vals) {
 }
 function fechar() { form = null; IMP = null; if ($('snack').parentNode === dlg) document.body.append($('snack')); dlg.close(); dlg.innerHTML = ''; }
 dlg.addEventListener('cancel', e => { e.preventDefault(); if (!IMP?.gravando) fechar(); });
-const conclui = async (mud, msg) => {
+const conclui = async (mud, msg, segura = S.campo) => {
   // no campo o sinal falha: a ficha só fecha depois de gravada, para não perder o que foi digitado
-  if (S.campo && !await salvar(mud, msg)) throw new Erro('Não foi salvo. Confira o sinal e toque em salvar de novo; o que você digitou continua aqui.');
-  fechar(); if (!S.campo) await salvar(mud, msg);
+  if (segura && !await salvar(mud, msg)) throw new Erro('Não foi salvo. Confira o sinal e toque em salvar de novo; o que você digitou continua aqui.');
+  fechar(); if (!segura) await salvar(mud, msg);
 };
+
+// --- prova do descarte: foto do pneu ou, na falta dela, justificativa com nome ---
+let FOTO = {};
+const fotosMem = new Map(); // exemplo e visualização sem banco: a foto vale só nesta visita
+const provaHtml = just => `<section class="prova f6" id="prova"><h3>Foto do pneu</h3><p class="mut sm">${just ? 'Obrigatória para descartar.' : 'Mostre o desgaste ou o dano.'}</p><div id="pv-foto"></div>${just ? `<div id="pv-just" class="cp" hidden><label class="f6">Por que não há foto<textarea id="x-just" rows="3" maxlength="500"></textarea></label><label class="f6">Nome de quem está lançando<input id="x-nome" maxlength="80" autocomplete="off"></label></div>` : ''}<p id="pv-troca"></p></section>`;
+function provaPinta() {
+  if (!$('pv-foto')) return;
+  const campo = (id, icone, txt, cap) => `<label class="btn ton${cap ? ' cam' : ''}">${ic(icone)}${txt}<input type="file" id="${id}" accept="image/*"${cap ? ' capture="environment"' : ''}></label>`;
+  $('pv-foto').hidden = !!FOTO.sem;
+  $('pv-foto').innerHTML = FOTO.lendo ? '<p class="mut">Preparando a foto…</p>' : FOTO.img ? `<img src="${FOTO.img}" alt="Foto escolhida para o descarte"><div class="row">${btn('fotoTira', 'delete', 'Trocar foto', 'txt')}</div>` : `<div class="row">${campo('pv-cam', 'photo_camera', 'Tirar foto', 1)}${campo('pv-arq', 'add_photo_alternate', 'Escolher foto')}</div>`;
+  if ($('pv-just')) { $('pv-just').hidden = !FOTO.sem; $('pv-troca').innerHTML = FOTO.img || FOTO.lendo ? '' : btn('fotoSem', '', FOTO.sem ? 'Voltar e colocar a foto' : 'Não tenho foto', 'txt'); }
+}
+const provaInicia = () => { FOTO = {}; provaPinta(); };
+// reduz a foto do celular (vários MB) para cerca de 200 KB
+async function reduzFoto(arq) {
+  const url = URL.createObjectURL(arq);
+  try {
+    const im = new Image(); im.src = url; await im.decode();
+    for (const [lado, q] of [[1280, .75], [1280, .55], [960, .5], [640, .45]]) {
+      const k = Math.min(1, lado / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+      const s = c.toDataURL('image/jpeg', q); if (s.length <= 400000) return s;
+    }
+    throw 0;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function fotoEscolhida(arq) {
+  if (!arq) return; const F = FOTO = { lendo: 1 }; provaPinta(); $('ferr').textContent = '';
+  try { const img = await reduzFoto(arq); if (FOTO === F) FOTO = { img, id: uid('f') }; }
+  catch { if (FOTO === F) { FOTO = {}; $('ferr').textContent = 'Não foi possível abrir essa imagem. Tire a foto de novo ou escolha um arquivo JPG ou PNG.'; } }
+  provaPinta();
+}
+// confere e grava a prova; devolve o que fica registrado no pneu
+async function provaGrava(pneu) {
+  if (FOTO.lendo) throw new Erro('Espere a foto terminar de carregar.');
+  if (FOTO.sem) {
+    const just = val('x-just'), nome = val('x-nome');
+    if (just.length < 10) throw new Erro('Explique por que não há foto, com pelo menos 10 letras.');
+    if ((nome.match(/\p{L}/gu) || []).length < 3) throw new Erro('Informe o nome de quem está lançando.');
+    return { just, nome, d: hoje() };
+  }
+  if (!FOTO.img) throw new Erro($('pv-just') ? 'Coloque a foto do pneu. Se não tiver, toque em "Não tenho foto" e justifique.' : 'Coloque a foto do pneu.');
+  if (S.modo === 'real' && db) {
+    if (!db.guardarFoto) throw new Erro('Este endereço não guarda fotos. Use a justificativa.');
+    try { await db.guardarFoto(FOTO.id, pneu, FOTO.img); } catch (e) { throw new Erro(`A foto não foi enviada. ${erroTxt(e)} Ela continua aqui: toque para salvar de novo.`); }
+  } else fotosMem.set(FOTO.id, FOTO.img);
+  return { foto: FOTO.id, d: hoje() };
+}
+// trava o botão durante o envio, para não descartar duas vezes
+async function ocupado(f) { const b = $('fok'), t = b.textContent; b.disabled = true; b.textContent = 'Salvando…'; try { return await f(); } finally { if (b.isConnected) { b.disabled = false; b.textContent = t; } } }
+async function mostraFoto(id) {
+  const el = $('ft-foto'); if (!el) return;
+  try { const s = fotosMem.get(id) || await db.verFoto(id); if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s || '')) throw 0; fotosMem.set(id, s); if (el.isConnected) el.innerHTML = `<img src="${s}" alt="Foto do pneu descartado">`; }
+  catch { if (el.isConnected) el.innerHTML = '<p class="mut">Não foi possível carregar a foto. Feche e abra a ficha para tentar de novo.</p>'; }
+}
 const cV = v => ({ c: 'V', id: v.id, d: v }), cT = t => ({ c: 'T', id: t.id, d: t });
 const listaM = k => unicos([...S.T.values()], k);
 const pneuCampos = t => inp('p-marca', 'Marca', t.marca, { list: listaM('marca').length ? listaM('marca') : ['Bridgestone', 'Continental', 'Dunlop', 'Firestone', 'Goodyear', 'Michelin', 'Pirelli'] }) + inp('p-modelo', 'Modelo', t.modelo, { list: listaM('modelo') }) + inp('p-medida', 'Medida', t.medida, { list: [...new Set([...listaM('medida'), '275/80R22.5', '295/80R22.5', '11.00R22', '215/75R17.5'])] });
@@ -362,15 +417,16 @@ const FORMS = {
         const T = slots(val('j-gr')).map(([v, p], i) => { if (acharT(f0 + i)) throw new Erro(`O nº de fogo ${f0 + i} já existe.`); return cT(opMontar(novoPneu({ fogo: f0 + i, marca: val('p-marca'), modelo: val('p-modelo'), medida: val('p-medida'), custo: c, treadNew: tn, tread: tr, km, unid: v.unid }), v, p.id, hoje())); }); return conclui(T, `${T.length} pneus cadastrados.`); } };
   },
   medir: ({ id }) => { const t = S.T.get(id), v = S.V.get(t.vid), u = ultima(t); return { tit: `Medir pneu ${t.fogo}`, ok: 'Salvar medição', corpo: `<div class="cp">${inp('x-tr', 'Sulco (mm)', '', { num: 1, h: u ? `Último: ${num(u.tread, 1)} mm em ${dbr(u.d)}` : 'Use o menor ponto' })}${inp('x-psi', 'Pressão (psi)', '', { num: 1, h: v && psiAlvo(v, t.pos) ? `Recomendada: ${psiAlvo(v, t.pos)} psi` : '' })}${odoCampo(v)}</div>`, envia() { const tr = lerCampo('x-tr', 'Sulco', { max: 40 }), psi = lerCampo('x-psi', 'Pressão', { max: 200 }); if (tr == null && psi == null) throw new Erro('Informe o sulco ou a pressão.'); if (u && tr != null && tr > u.tread + .5) throw new Erro(`O sulco não pode aumentar: o último foi ${num(u.tread, 1)} mm.`); const n = clone(t), o = [], d = hoje(); if (v) { const w = comOdo(v, lerOdo(v), d); avancar(n, w.odo); o.push(cV(w)); } medir(n, { d, tread: tr, psi, v: v?.id, p: t.pos, i: v ? 1 : 0 }); return conclui([...o, cT(n)], 'Medição salva.'); } }; },
-  retirar: ({ id }) => { const t = S.T.get(id), v = S.V.get(t.vid), rec = podeRecapar(t); return { tit: `Retirar pneu ${t.fogo}`, ok: 'Retirar pneu', corpo: `<div class="cp">${inp('x-dest', 'Destino', rec ? 'recapagem' : 'sucata', { c: 'f6', op: [['estoque', 'Estoque'], ['recapagem', 'Recapadora'], ['sucata', 'Descarte']], h: rec ? '' : `Já fez ${t.life} recapagens, o máximo definido em Ajustes` })}${inp('x-mot', 'Motivo', MOTIVOS[0], { c: 'f6', op: MOTIVOS.map(m => [m, m]) })}${odoCampo(v)}${inp('x-data', 'Data', hoje(), { t: 'date', max: hoje() })}</div>`, envia() { const d = lerDataF('x-data'), w = comOdo(v, lerOdo(v), d), o = clone(t); avancar(o, w.odo); const dest = val('x-dest'); return conclui([cV(w), cT(opRetirar(o, dest, d, val('x-mot')))], { estoque: 'Pneu no estoque.', recapagem: 'Pneu enviado à recapadora.', sucata: 'Pneu descartado.' }[dest]); } }; },
-  descartar: ({ id }) => { const t = S.T.get(id); return { tit: `Descartar pneu ${t.fogo}`, ok: 'Descartar pneu', per: 1, corpo: `<div class="cp">${inp('x-mot', 'Motivo', MOTIVOS[0], { c: 'f6', op: MOTIVOS.map(m => [m, m]) })}</div>`, envia: () => conclui([cT(opRetirar(t, 'sucata', hoje(), val('x-mot')))], 'Pneu descartado.') }; },
+  retirar: ({ id }) => { const t = S.T.get(id), v = S.V.get(t.vid), rec = podeRecapar(t); return { tit: `Retirar pneu ${t.fogo}`, ok: 'Retirar pneu', corpo: `<div class="cp">${inp('x-dest', 'Destino', rec ? 'recapagem' : 'sucata', { c: 'f6', op: [['estoque', 'Estoque'], ['recapagem', 'Recapadora'], ['sucata', 'Descarte']], h: rec ? '' : `Já fez ${t.life} recapagens, o máximo definido em Ajustes` })}${inp('x-mot', 'Motivo', MOTIVOS[0], { c: 'f6', op: MOTIVOS.map(m => [m, m]) })}${odoCampo(v)}${inp('x-data', 'Data', hoje(), { t: 'date', max: hoje() })}${provaHtml(1)}</div>`, pronto() { provaInicia(); const f = () => $('prova').hidden = val('x-dest') !== 'sucata'; $('x-dest').onchange = f; f(); }, envia() { const d = lerDataF('x-data'), w = comOdo(v, lerOdo(v), d), o = clone(t); avancar(o, w.odo); const dest = val('x-dest'), n = opRetirar(o, dest, d, val('x-mot')), msg = { estoque: 'Pneu no estoque.', recapagem: 'Pneu enviado à recapadora.', sucata: 'Pneu descartado.' }[dest]; return dest !== 'sucata' ? conclui([cV(w), cT(n)], msg) : ocupado(async () => { n.desc = await provaGrava(id); await conclui([cV(w), cT(n)], msg, 1); }); } }; },
+  descartar: ({ id }) => { const t = S.T.get(id); return { tit: `Descartar pneu ${t.fogo}`, ok: 'Descartar pneu', per: 1, corpo: `<div class="cp">${inp('x-mot', 'Motivo', MOTIVOS[0], { c: 'f6', op: MOTIVOS.map(m => [m, m]) })}${provaHtml(1)}</div>`, pronto: provaInicia, envia() { const n = opRetirar(t, 'sucata', hoje(), val('x-mot')); return ocupado(async () => { n.desc = await provaGrava(id); await conclui([cT(n)], 'Pneu descartado.', 1); }); } }; },
+  fotoDesc: ({ id }) => { const t = S.T.get(id); return { tit: `Foto do pneu ${t.fogo}`, ok: 'Salvar foto', corpo: `<div class="cp">${provaHtml()}</div>`, pronto: provaInicia, envia: () => ocupado(async () => { const n = clone(t); n.desc = { ...n.desc, ...await provaGrava(id) }; await conclui([cT(n)], 'Foto salva.', 1); }) }; },
   receber: ({ id }) => { const t = S.T.get(id); return { tit: `Receber pneu ${t.fogo} recapado`, ok: 'Receber no estoque', corpo: `<div class="cp">${inp('x-custo', 'Valor da recapagem (R$)', nf(S.cfg.precoRecap), { num: 1 })}${inp('x-tr', 'Sulco novo (mm)', nf(S.cfg.sulcoRecap), { num: 1 })}${inp('x-mod', 'Desenho da banda', t.modelo)}${inp('x-data', 'Data', hoje(), { t: 'date', max: hoje() })}</div>`, envia() { const n = clone(t), d = lerDataF('x-data'), tr = lerCampo('x-tr', 'Sulco', { min: 5, max: 40, req: 1 }), c = lerCampo('x-custo', 'Valor', { mil: 1 }) || 0; n.life = (n.life || 0) + 1; Object.assign(n, { status: 'estoque', treadNew: tr, lifeKm: n.km || 0, modelo: val('x-mod') }); evento(n, d, 'recapagem', c, vidaNome(n.life)); medir(n, { d, tread: tr }); return conclui([cT(n)], 'Pneu recapado no estoque.'); } }; },
   conserto: ({ id }) => ({ tit: 'Registrar conserto', ok: 'Salvar conserto', corpo: `<div class="cp">${inp('x-custo', 'Valor (R$)', '', { num: 1 })}${inp('x-data', 'Data', hoje(), { t: 'date', max: hoje() })}${inp('x-nota', 'O que foi feito', '', { c: 'f6' })}</div>`, envia() { const n = clone(S.T.get(id)); evento(n, lerDataF('x-data'), 'conserto', lerCampo('x-custo', 'Valor', { mil: 1 }) || 0, val('x-nota')); return conclui([cT(n)], 'Conserto registrado.'); } }),
   excluirT: ({ id }) => { const t = S.T.get(id); return { tit: `Excluir pneu ${t.fogo}?`, ok: 'Excluir pneu', per: 1, corpo: '<p>Apaga o pneu e todo o histórico, inclusive os custos. Para um pneu que saiu de uso, prefira o descarte: ele continua contando no CPK.</p>', envia: () => conclui([{ c: 'T', id, d: null }], 'Pneu excluído.') }; },
   fichaT: ({ id }) => {
     const t = S.T.get(id); if (!t) return null; const v = S.V.get(t.vid), s = saude(t), pv = previsao(t), cp = cpkProj(t), f = (n, x) => `<div><span>${n}</span><b class="n">${esc(x || '–')}</b></div>`, P = (t.rd || []).filter(r => r.tread != null).map(r => ({ c: r.d.slice(8) + '/' + r.d.slice(5, 7), n: `${dbr(r.d)}, ${num(r.km)} km`, v: r.tread }));
     const ac = t.status === 'montado' ? btn('medir', 'straighten', 'Medir', '', { id }) + btn('retirar', 'output', 'Retirar', 'ton', { id }) + btn('v', 'local_shipping', 'Ver veículo', 'ton', { id: t.vid, pos: t.pos }) : t.status === 'estoque' ? btn('montarT', 'build', 'Montar', '', { id }) + (podeRecapar(t) ? btn('enviar', 'outbox', 'Enviar à recapadora', 'ton', { id }) : '') + btn('descartar', 'delete_sweep', 'Descartar', 'ton', { id }) : t.status === 'recapagem' ? btn('receber', 'inbox', 'Receber recapado', '', { id }) + btn('voltar', 'undo', 'Devolvido sem recapar', 'ton', { id }) + btn('descartar', 'delete_sweep', 'Recusado, descartar', 'ton', { id }) : '';
-    return { tit: `Pneu ${t.fogo}`, corpo: `<div class="row">${t.status === 'sucata' ? tag(null, 'Descartado') : tag(s.n)}<span class="mut">${esc(v ? `${nomeV(v)}, ${posNome(t.pos)}` : STATUS[t.status])}</span></div>${s.por.map(p => `<p class="sm">${esc(p.txt)}.</p>`).join('')}<div class="row">${ac}${t.status !== 'sucata' ? btn('conserto', 'handyman', 'Conserto', 'ton', { id }) : ''}</div><div class="fic">${f('Marca e modelo', [t.marca, t.modelo].filter(Boolean).join(' '))}${f('Medida', t.medida)}${f('Vida', vidaNome(t.life))}${f('Km rodado', num(kmAtual(t)) + ' km')}${f('Custo total', brl(custo(t)))}${f('CPK até agora', cpk(t) ? reais(cpk(t)) : '')}${f('CPK projetado', cp ? reais(cp) : '')}${f('Retirada prevista', pv ? pv.dias ? dbr(pv.data) : 'Agora' : '')}${f('DOT', t.dot)}${f('RFID', t.rfid)}</div>${P.length > 1 ? `<div><h3>Sulco a cada medição, em mm</h3>${linha('g-t', P, x => num(x, 1), 1)}</div>` : ''}<div><h3>Histórico</h3><ul class="lt">${[...(t.ev || [])].reverse().map(e => `<li><span class="n">${dbr(e.d)}</span><span><b>${esc(e.t[0].toUpperCase() + e.t.slice(1))}</b>${e.n ? `<br><span class="mut">${esc(e.n)}</span>` : ''}</span><span class="n">${e.c ? brl(e.c) : ''}</span></li>`).join('')}</ul></div><div class="row">${btn('editT', 'edit', 'Editar dados', 'txt', { id })}${btn('delT', 'delete', 'Excluir', 'txt', { id })}</div>`, pronto: () => dlg.querySelectorAll('.lin').forEach(x => ro.observe(x)) };
+    return { tit: `Pneu ${t.fogo}`, corpo: `<div class="row">${t.status === 'sucata' ? tag(null, 'Descartado') : tag(s.n)}<span class="mut">${esc(v ? `${nomeV(v)}, ${posNome(t.pos)}` : STATUS[t.status])}</span></div>${s.por.map(p => `<p class="sm">${esc(p.txt)}.</p>`).join('')}<div class="row">${ac}${t.status !== 'sucata' ? btn('conserto', 'handyman', 'Conserto', 'ton', { id }) : ''}</div><div class="fic">${f('Marca e modelo', [t.marca, t.modelo].filter(Boolean).join(' '))}${f('Medida', t.medida)}${f('Vida', vidaNome(t.life))}${f('Km rodado', num(kmAtual(t)) + ' km')}${f('Custo total', brl(custo(t)))}${f('CPK até agora', cpk(t) ? reais(cpk(t)) : '')}${f('CPK projetado', cp ? reais(cp) : '')}${f('Retirada prevista', pv ? pv.dias ? dbr(pv.data) : 'Agora' : '')}${f('DOT', t.dot)}${f('RFID', t.rfid)}</div>${P.length > 1 ? `<div><h3>Sulco a cada medição, em mm</h3>${linha('g-t', P, x => num(x, 1), 1)}</div>` : ''}${t.status === 'sucata' ? `<div class="prova"><h3>Descarte</h3>${t.motivo ? `<p>Motivo: ${esc(t.motivo)}</p>` : ''}${t.desc?.just ? `<p>${t.desc.foto ? 'Justificativa inicial' : 'Sem foto'}: ${esc(t.desc.just)}<br><span class="mut sm">Lançado por ${esc(t.desc.nome)}</span></p>` : ''}${t.desc?.foto ? '<div id="ft-foto"><p class="mut">Carregando a foto…</p></div>' : `${t.desc ? '' : '<p class="mut">Descartado sem foto e sem justificativa.</p>'}<div class="row">${btn('fotoDesc', 'add_a_photo', 'Adicionar foto', 'ton', { id })}</div>`}</div>` : ''}<div><h3>Histórico</h3><ul class="lt">${[...(t.ev || [])].reverse().map(e => `<li><span class="n">${dbr(e.d)}</span><span><b>${esc(e.t[0].toUpperCase() + e.t.slice(1))}</b>${e.n ? `<br><span class="mut">${esc(e.n)}</span>` : ''}</span><span class="n">${e.c ? brl(e.c) : ''}</span></li>`).join('')}</ul></div><div class="row">${btn('editT', 'edit', 'Editar dados', 'txt', { id })}${btn('delT', 'delete', 'Excluir', 'txt', { id })}</div>`, pronto: () => { dlg.querySelectorAll('.lin').forEach(x => ro.observe(x)); if (t.status === 'sucata' && t.desc?.foto) mostraFoto(t.desc.foto); } };
   },
   inspSel: () => { const V = veics().filter(v => pneusDe(v.id).length); if (!V.length) { aviso('Monte pneus em um veículo antes de inspecionar.'); return null; } return { tit: 'Inspecionar qual veículo?', ok: 'Continuar', corpo: `<div class="cp">${inp('i-v', 'Veículo', '', { c: 'f6', op: V.map(v => [v.id, `${nomeV(v)} · ${ultimaInsp(v) ? 'última em ' + dbr(ultimaInsp(v)) : 'sem inspeção'}`]) })}</div>`, envia: () => { abrir('insp', { id: val('i-v') }); return false; } }; },
   insp: ({ id }) => {
@@ -423,6 +479,7 @@ function exportar() {
     ['Veículos', [CAMPOS.veiculos.map(c => c[1]), ...V.map(v => [v.placa, v.frota, v.tipo, v.marca, v.modelo, v.ano, v.layout, v.estepes, v.unid, v.odo, v.kmMes, v.psiD, v.psiT, '', ...Object.keys(FICHA).map(k => v.ficha?.[k] ?? '')])]],
     ['Pneus', [CAMPOS.pneus.map(c => c[1]), ...[...S.T.values()].map(t => [t.fogo, t.marca, t.modelo, t.medida, t.dot, t.rfid, t.life, t.treadNew, ultima(t)?.tread, Math.round(kmAtual(t)), custo(t), dbr((t.ev || []).find(e => e.t === 'compra')?.d), t.unid, STATUS[t.status], nome(t.vid), t.pos, [...(t.rd || [])].reverse().find(r => r.psi != null)?.psi])]],
     ['Medições', [['Nº de fogo', 'Data', 'Km do pneu', 'Sulco (mm)', 'Pressão (psi)', 'Veículo', 'Posição'], ...[...S.T.values()].flatMap(t => (t.rd || []).map(r => [t.fogo, dbr(r.d), r.km, r.tread, r.psi, nome(r.v), r.p]))]],
+    ['Descartes', [['Nº de fogo', 'Data', 'Motivo', 'Tem foto', 'Justificativa sem foto', 'Lançado por'], ...[...S.T.values()].filter(t => t.status === 'sucata').map(t => [t.fogo, dbr([...(t.ev || [])].reverse().find(e => e.t === 'descarte')?.d), t.motivo, t.desc?.foto ? 'Sim' : 'Não', t.desc?.just, t.desc?.nome])]],
     ['Movimentos e custos', [['Nº de fogo', 'Data', 'Movimento', 'Custo (R$)', 'Detalhe'], ...[...S.T.values()].flatMap(t => (t.ev || []).map(e => [t.fogo, dbr(e.d), e.t, e.c, e.n]))]]]);
 }
 
@@ -435,7 +492,7 @@ const A = {
   novoT: () => { sairExemplo(); abrir('pneu'); }, novoTem: d => abrir('pneu', { vid: d.vid, pos: d.pos }), editT: d => abrir('pneu', { id: d.id }), delT: d => abrir('excluirT', { id: d.id }),
   importar: d => { sairExemplo(); abrir('importar', { tipo: d.tipo }); },
   odos: () => abrir('odos'), campo: d => pneusDe(d.id).length ? abrir('insp', { id: d.id }) : abrir('odos', { id: d.id }), lote: () => abrir('lote'), lotePn: () => abrir('lotePn'),
-  jogo: d => abrir('jogo', { id: d.id }), medir: d => abrir('medir', { id: d.id }), retirar: d => abrir('retirar', { id: d.id }), descartar: d => abrir('descartar', { id: d.id }), receber: d => abrir('receber', { id: d.id }), conserto: d => abrir('conserto', { id: d.id }), montarT: d => abrir('montarT', { id: d.id }), insp: d => abrir('insp', { id: d.id }), inspSel: () => abrir('inspSel'),
+  jogo: d => abrir('jogo', { id: d.id }), medir: d => abrir('medir', { id: d.id }), retirar: d => abrir('retirar', { id: d.id }), descartar: d => abrir('descartar', { id: d.id }), fotoDesc: d => abrir('fotoDesc', { id: d.id }), fotoTira: () => { FOTO = {}; provaPinta(); }, fotoSem: () => { FOTO = { sem: !FOTO.sem }; $('ferr').textContent = ''; provaPinta(); if (FOTO.sem) $('x-just').focus(); }, receber: d => abrir('receber', { id: d.id }), conserto: d => abrir('conserto', { id: d.id }), montarT: d => abrir('montarT', { id: d.id }), insp: d => abrir('insp', { id: d.id }), inspSel: () => abrir('inspSel'),
   enviar: d => conclui([cT(opRetirar(S.T.get(d.id), 'recapagem', hoje(), 'Do estoque'))], 'Pneu enviado à recapadora.'),
   voltar: d => conclui([cT(opRetirar(S.T.get(d.id), 'estoque', hoje(), 'Devolvido sem recapar'))], 'Pneu de volta ao estoque.'),
   vf: d => { U.vf = d.k; render(); }, st: d => { U.st = d.k; U.lim = 60; render(); },
@@ -453,7 +510,7 @@ const A = {
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { if (IMP?.gravando) return; A[b.dataset.a]?.(b.dataset); } });
 document.addEventListener('input', e => { if (e.target.id === 'q-v') { U.qv = e.target.value; render(); } if (e.target.id === 'q-t') { U.qt = e.target.value; U.lim = 60; render(); } });
-document.addEventListener('change', e => { const k = { 'f-unid': 'unid', 'f-tipo': 'tipo', 'f-per': 'per' }[e.target.id]; if (k) { U[k] = k === 'per' ? +e.target.value : e.target.value; render(); } });
+document.addEventListener('change', e => { if (e.target.id === 'pv-cam' || e.target.id === 'pv-arq') return fotoEscolhida(e.target.files[0]); const k = { 'f-unid': 'unid', 'f-tipo': 'tipo', 'f-per': 'per' }[e.target.id]; if (k) { U[k] = k === 'per' ? +e.target.value : e.target.value; render(); } });
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'f-cfg') return; e.preventDefault(); const er = $('cfg-err'); er.textContent = '';
   try {

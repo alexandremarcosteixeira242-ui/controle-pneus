@@ -21,6 +21,7 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - **Gestor:** acesso completo.
 - **Inspetor:** só lança sulco, pressão e hodômetro; não recebe custos, chassi nem RENAVAM.
 - **Trocar uma chave:** `select pneus.trocar_chave('inspetor');`. O link antigo para de funcionar na hora.
+- **Descarte:** exige foto do pneu ou justificativa com nome; o banco recusa sem isso. As fotos ficam em `pneus.fotos`.
 - As versões anteriores de cada registro ficam em `pneus.historico`.
 
 Dentro do claude.ai o sistema usa o banco do próprio claude.ai e ignora `config.js`.

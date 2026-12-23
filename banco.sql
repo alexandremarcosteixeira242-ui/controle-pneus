@@ -20,6 +20,12 @@ create table if not exists pneus.historico (     -- versão anterior de tudo que
 
 create table if not exists pneus.chaves (papel text primary key check (papel in ('gestor', 'inspetor')), resumo bytea not null);
 
+create table if not exists pneus.fotos (         -- fotos dos pneus descartados
+  id text primary key check (id ~ '^[A-Za-z0-9_-]{1,80}$'),
+  pneu text not null, imagem text not null, papel text, quando timestamptz not null default clock_timestamp()
+);
+
+alter table pneus.fotos enable row level security;
 alter table pneus.docs enable row level security;
 alter table pneus.historico enable row level security;
 alter table pneus.chaves enable row level security;
@@ -50,7 +56,7 @@ begin
     select jsonb_agg(jsonb_build_object('c', d.colecao, 'id', d.id, 'd',
       case when p = 'gestor' or d.dados is null then d.dados
            when d.colecao = 'veiculos' then d.dados - 'ficha'
-           when d.colecao = 'pneus' then d.dados - 'ev'
+           when d.colecao = 'pneus' then d.dados - 'ev' - 'desc'
            else d.dados - 'precoNovo' - 'precoRecap' end))
     from pneus.docs d
     -- 15 s de folga para gravações que ainda estavam em andamento na leitura anterior
@@ -72,19 +78,49 @@ begin
     if pode is null or not achou or dados is null then return jsonb_build_object('erro', 'permissao'); end if;
     novo := antes || coalesce((select jsonb_object_agg(e.key, e.value) from jsonb_each(dados) e where e.key = any (pode)), '{}'::jsonb);
   end if;
+  -- descarte exige foto já guardada deste pneu, ou justificativa com o nome de quem lança
+  if colecao = 'pneus' and achou and novo->>'status' = 'sucata' and antes->>'status' is distinct from 'sucata'
+     and not exists (select from pneus.fotos f where f.id = novo->'desc'->>'foto' and f.pneu = gravar.id)
+     and (length(trim(coalesce(novo->'desc'->>'just', ''))) < 10 or length(trim(coalesce(novo->'desc'->>'nome', ''))) < 3)
+  then return jsonb_build_object('erro', 'descarte'); end if;
   if achou then insert into pneus.historico (colecao, id, dados, papel) values (colecao, id, antes, p); end if;
   insert into pneus.docs as t values (colecao, id, novo, clock_timestamp())
   on conflict on constraint docs_pkey do update set dados = excluded.dados, alterado = excluded.alterado;
   return jsonb_build_object('ok', true);
 end $$;
 
+-- Fotos do descarte: só o gestor guarda e vê. Uma foto guardada não é substituída.
+create or replace function public.guardar_foto(chave text, id text, pneu text, imagem text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_variable
+declare p text := pneus.papel_de(chave);
+begin
+  if p is null then return jsonb_build_object('erro', 'chave'); end if;
+  if p <> 'gestor' then return jsonb_build_object('erro', 'permissao'); end if;
+  if imagem is null or length(imagem) > 500000 or imagem !~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$'
+     or not exists (select from pneus.docs d where d.colecao = 'pneus' and d.id = pneu and d.dados is not null)
+  then return jsonb_build_object('erro', 'dados'); end if;
+  insert into pneus.fotos values (id, pneu, imagem, p) on conflict do nothing;
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.ver_foto(chave text, id text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+#variable_conflict use_variable
+declare p text := pneus.papel_de(chave);
+begin
+  if p is null then return jsonb_build_object('erro', 'chave'); end if;
+  if p <> 'gestor' then return jsonb_build_object('erro', 'permissao'); end if;
+  return jsonb_build_object('imagem', (select f.imagem from pneus.fotos f where f.id = id));
+end $$;
+
 revoke all on all functions in schema pneus from public;
-revoke all on function public.ler(text, timestamptz), public.gravar(text, text, text, jsonb) from public;
+revoke all on function public.ler(text, timestamptz), public.gravar(text, text, text, jsonb), public.guardar_foto(text, text, text, text), public.ver_foto(text, text) from public;
 do $$ begin
   if exists (select from pg_roles where rolname = 'anon') then
     revoke all on schema pneus from anon, authenticated;
     revoke all on all functions in schema pneus from anon, authenticated;
-    grant execute on function public.ler(text, timestamptz), public.gravar(text, text, text, jsonb) to anon, authenticated;
+    grant execute on function public.ler(text, timestamptz), public.gravar(text, text, text, jsonb), public.guardar_foto(text, text, text, text), public.ver_foto(text, text) to anon, authenticated;
   end if;
 end $$;
 
