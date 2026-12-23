@@ -1,3 +1,5 @@
+> **Mudou de endereço.** O sistema agora fica em https://santiago-residuos.github.io, no repositório `santiago-residuos/santiago-residuos.github.io`. Esta página só leva ao endereço novo; não apague nem renomeie este repositório enquanto houver aparelhos com o link antigo.
+
 # Controle de pneus
 
 Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, inspeções de sulco e pressão, rodízio, recapagem, descarte, CPK, alertas e previsão de troca.
