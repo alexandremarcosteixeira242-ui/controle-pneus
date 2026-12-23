@@ -31,7 +31,7 @@ const MODELO = {
   pneus: [['1040', 'Michelin', 'X Multi Z', '275/80R22.5', '1225', '', 0, 16, 12.4, 14200, 2580, '10/03/2026', 'Matriz', 'Rodando', 'RTB4E17', '1E', 112], ['1041', 'Pirelli', 'FR:01', '275/80R22.5', '0825', '', 1, 14, 14, 61000, 2920, '02/02/2025', 'Matriz', 'Estoque', '', '', '']],
   medicoes: [['1040', '', '', '15/12/2026', 143100, 12.1, 110], ['', 'RTB4E17', '1D', '15/12/2026', 143100, 11.8, 114]],
 };
-const ORIENTA = [['Campo', 'O que preencher'], ['Placa', 'Formato ABC1234 ou ABC1D23. Pode ficar vazia se houver nº de frota.'], ['Eixos', 'leve (4 pneus), toco (6), truck (10), bitruck (12), semi2 (8) ou semi3 (12). Também aceita 4x2, 6x2, 6x4, 8x2, 8x4 ou a quantidade de pneus.'], ['Posição', 'Número do eixo e lado. Rodado simples: 1E, 1D. Rodado duplo: 2EE (esquerdo externo), 2EI (esquerdo interno), 2DI (direito interno), 2DE (direito externo). Estepe: EST1.'], ['Recapagens', '0 para pneu novo, 1 para a primeira recapagem.'], ['Situação', 'Rodando, Estoque, Na recapadora ou Descartado.'], ['Custo total', 'Compra mais recapagens já feitas.']];
+const ORIENTA = [['Campo', 'O que preencher'], ['Placa', 'Formato ABC1234 ou ABC1D23. Pode ficar vazia se houver nº de frota.'], ['Eixos', 'leve (4 pneus), toco (6), truck (10), bitruck (12), semi2 (8) ou semi3 (12). Também aceita 4x2, 6x2, 6x4, 8x2, 8x4 ou a quantidade de pneus.'], ['Posição', 'Número do eixo e lado. Rodado simples: 1E, 1D. Rodado duplo: 2EE (esquerdo externo), 2EI (esquerdo interno), 2DI (direito interno), 2DE (direito externo). Estepe: EST1.'], ['Recapagens', '0 para pneu novo, 1 para a primeira recapagem.'], ['Situação', 'Rodando, Estoque, Na recapadora, Em manutenção ou Descartado.'], ['Custo total', 'Compra mais recapagens já feitas.']];
 
 async function lerArquivo(file) {
   const X = await xlsx(), buf = await file.arrayBuffer(); let wb;
@@ -117,7 +117,7 @@ function analisar(tipo, L, h, m, dup) {
         const vida = semAcento(g('life')), life = !vida || /nov/.test(vida) ? 0 : +(vida.match(/\d+/) || [NaN])[0], dc = lerData(g('data')), sn = n('treadNew', 'Sulco inicial', 0, 0, 40), tr = n('tread', 'Sulco atual', 0, 0, 40);
         if (isNaN(life) || life > 6) er.push('Recapagens deve ser um número de 0 a 6'); if (Number.isNaN(dc)) er.push(`Data "${tx('data')}" inválida`); if (dc && dc > hoje()) er.push('Data da compra no futuro');
         if (sn != null && tr != null && tr > sn) er.push('Sulco atual maior que o inicial');
-        const st = semAcento(g('status')); let status = /recap|reform/.test(st) ? 'recapagem' : /sucat|descart|baix/.test(st) ? 'sucata' : v && pos ? 'montado' : 'estoque';
+        const st = semAcento(g('status')); let status = /recap|reform/.test(st) ? 'recapagem' : /manut|consert|vulcan/.test(st) ? 'manutencao' : /sucat|descart|baix/.test(st) ? 'sucata' : v && pos ? 'montado' : 'estoque';
         checaV(); if (/rodando|montado|em uso/.test(st) && status !== 'montado' && !tx('vei')) er.push('Rodando, mas sem veículo e posição'); if (v && !pos && status === 'estoque') er.push('Informe a posição no veículo');
         const d = { fogo, marca: tx('marca'), modelo: tx('modelo'), medida: tx('medida'), dot: tx('dot'), rfid: tx('rfid'), unid: tx('unid') || v?.unid || '', life, treadNew: sn ?? (life ? S.cfg.sulcoRecap : 16), tread: tr ?? sn, km: n('km', 'Km rodado', 1) || 0, custo: n('custo', 'Custo', 1) || 0, data: dc || hoje(), psi: n('psi', 'Pressão', 0, 0, 200) };
         if (sn == null) no.push(`Sulco inicial assumido: ${d.treadNew} mm`);

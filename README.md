@@ -6,6 +6,7 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 
 - `index.html`, `style.css`: página e visual
 - `model.js`: dados e cálculos
+- `indicadores.js`: cálculos do painel
 - `planilha.js`: importação e exportação de planilhas
 - `app.js`: telas e gravação
 - `nuvem.js`, `config.js`, `banco.sql`: banco de dados próprio e acesso por link

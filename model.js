@@ -22,7 +22,7 @@ const LAYOUTS = {
   semi3:   { nome: 'Semirreboque 3 eixos, 12 pneus', ax: 'DDD', reb: 1 },
 };
 const TIPOS = ['Caminhão compactador', 'Roll-on roll-off', 'Poliguindaste', 'Caminhão basculante', 'Carroceria ou baú', 'Cavalo mecânico', 'Semirreboque', 'Ônibus', 'Micro-ônibus', 'Utilitário', 'Máquina'];
-const STATUS = { montado: 'Rodando', estoque: 'Estoque', recapagem: 'Na recapadora', sucata: 'Descartado' };
+const STATUS = { montado: 'Rodando', estoque: 'Estoque', recapagem: 'Na recapadora', manutencao: 'Em manutenção', sucata: 'Descartado' };
 const MOTIVOS = ['Desgaste normal', 'Corte ou perfuração', 'Avaria no costado', 'Desgaste irregular', 'Separação de banda', 'Acidente', 'Outro'];
 const vidaNome = n => n > 0 ? `${n}ª recapagem` : 'Novo';
 
@@ -179,12 +179,12 @@ function opMontar(t, v, pos, d) {
   evento(t, d, 'montagem', 0, `${nomeV(v)}, ${posNome(pos)}`);
   return t;
 }
-function opRetirar(t, dest, d, motivo) {
+function opRetirar(t, dest, d, motivo, c) {
   const v = S.V.get(t.vid); t = clone(t);
   if (v) avancar(t, v.odo);
   const u = ultima(t);
   medir(t, { d, tread: u?.tread, v: v?.id, p: t.pos });
-  evento(t, d, dest === 'sucata' ? 'descarte' : dest === 'recapagem' ? 'envio' : 'retirada', 0, [motivo, v && `${nomeV(v)}, ${posNome(t.pos)}`].filter(Boolean).join('. '));
+  evento(t, d, dest === 'sucata' ? 'descarte' : dest === 'recapagem' ? 'envio' : dest === 'manutencao' ? 'manutenção' : v ? 'retirada' : 'retorno', c || 0, [motivo, v && `${nomeV(v)}, ${posNome(t.pos)}`].filter(Boolean).join('. '));
   if (dest === 'sucata') t.motivo = motivo || 'Outro';
   Object.assign(t, { status: dest, vid: null, pos: null, odo: null });
   return t;
